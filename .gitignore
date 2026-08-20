@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+backend/.venv/
+
+# Environment files
+.env
+*.env
+backend/.env
+
+# VSCode
+.vscode/
+
+# Node
+node_modules/
+frontend/node_modules/
+dist/
+frontend/dist/
+
+# Build
+build/
+.parcel-cache/
+
+# Logs
+*.log
+*.log.*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# PyTorch / Transformers caches (do not push large model files)
+~/.cache/huggingface/
+**/transformers_cache/
+**/accelerate/
+
+# Cloudflared / tunnel artifacts
+cloudflared.log
+
+# Runtime files
+*.pid
+*.sock
+.env
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+dist/
+.DS_Store
