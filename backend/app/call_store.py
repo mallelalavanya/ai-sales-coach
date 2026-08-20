@@ -1,7 +1,61 @@
 import asyncio
+import sqlite3
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .models import CallSummary, CoachState, TranscriptTurn
+
+DB_PATH = Path(__file__).resolve().parents[1] / "data.db"
+
+
+def _ensure_db() -> None:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS calls (
+            call_sid TEXT PRIMARY KEY,
+            status TEXT,
+            target_number TEXT,
+            started_at TEXT,
+            ended_at TEXT
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS transcript (
+            id TEXT PRIMARY KEY,
+            call_sid TEXT,
+            speaker TEXT,
+            text TEXT,
+            created_at TEXT
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS summaries (
+            call_sid TEXT PRIMARY KEY,
+            summary_json TEXT
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS coaches (
+            call_sid TEXT PRIMARY KEY,
+            coach_json TEXT
+        )
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+_ensure_db()
 
 
 @dataclass
@@ -19,6 +73,7 @@ class CallStore:
         self._session = CallSession()
         self._subscribers: set[asyncio.Queue[dict]] = set()
         self._lock = asyncio.Lock()
+        self._db_path = DB_PATH
 
     async def snapshot(self) -> dict:
         async with self._lock:
@@ -35,6 +90,15 @@ class CallStore:
         async with self._lock:
             self._session = CallSession(call_sid=call_sid, status="dialing", target_number=target_number)
         await self.publish("snapshot", await self.snapshot())
+        # persist call record
+        conn = sqlite3.connect(self._db_path)
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT OR REPLACE INTO calls (call_sid, status, target_number, started_at) VALUES (?, ?, ?, datetime('now'))",
+            (call_sid, self._session.status, target_number),
+        )
+        conn.commit()
+        conn.close()
 
     async def set_status(self, status: str, call_sid: str | None = None) -> None:
         async with self._lock:
@@ -49,17 +113,44 @@ class CallStore:
             self._session.transcript.append(turn)
             transcript = list(self._session.transcript)
         await self.publish("transcript_turn", turn.model_dump(mode="json"))
+        # persist transcript
+        conn = sqlite3.connect(self._db_path)
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT OR REPLACE INTO transcript (id, call_sid, speaker, text, created_at) VALUES (?, ?, ?, ?, ?)",
+            (turn.id, self._session.call_sid, turn.speaker, turn.text, turn.created_at.isoformat()),
+        )
+        conn.commit()
+        conn.close()
         return transcript
 
     async def set_coach(self, coach: CoachState) -> None:
         async with self._lock:
             self._session.coach = coach
         await self.publish("coach", coach.model_dump(mode="json"))
+        # persist coach state
+        conn = sqlite3.connect(self._db_path)
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT OR REPLACE INTO coaches (call_sid, coach_json) VALUES (?, ?)",
+            (self._session.call_sid, json.dumps(coach.model_dump(mode="json"))),
+        )
+        conn.commit()
+        conn.close()
 
     async def set_summary(self, summary: CallSummary) -> None:
         async with self._lock:
             self._session.summary = summary
         await self.publish("summary", summary.model_dump(mode="json"))
+        # persist summary
+        conn = sqlite3.connect(self._db_path)
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT OR REPLACE INTO summaries (call_sid, summary_json) VALUES (?, ?)",
+            (self._session.call_sid, json.dumps(summary.model_dump(mode="json"))),
+        )
+        conn.commit()
+        conn.close()
 
     async def subscribe(self) -> asyncio.Queue[dict]:
         queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=200)

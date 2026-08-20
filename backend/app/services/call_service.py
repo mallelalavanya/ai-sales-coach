@@ -12,9 +12,9 @@ class CallService:
 
     async def add_transcript_turn(self, turn: TranscriptTurn) -> None:
         transcript = await self.store.add_turn(turn)
-        if len(transcript) % self.settings.coach_every_turns == 0:
-            coach = self.coach_factory()
-            await self.store.set_coach(await coach.analyze(transcript))
+        # Run coach on every turn for low-latency live suggestions
+        coach = self.coach_factory()
+        await self.store.set_coach(await coach.analyze(transcript))
 
     async def finish_call(self) -> None:
         snapshot = await self.store.snapshot()

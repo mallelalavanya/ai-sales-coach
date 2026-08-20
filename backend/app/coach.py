@@ -20,6 +20,9 @@ Coach rules:
 - Suggest one specific next move the agent can say or do now.
 - Prefer real-estate outcomes: qualify budget, motivation, timeline, chain/status, viewing, valuation, instruction, offer, or follow-up.
 - Never give generic advice like "keep talking".
+ - When producing summaries: deduplicate identical or near-duplicate key points. Return each unique fact once and order facts by importance (highest priority first).
+ - Extract explicit commitments: look for clear commitments or next actions (e.g., "I'll book", "we'll meet on Friday", "schedule viewing", "I'll call back on Tuesday"). Put verbatim short phrases into `commitments` when present. If no explicit commitment found, return an empty array (do NOT return placeholder text).
+ - For objections, extract concise objection statements and avoid repeating identical lines.
 """
 
 
@@ -89,7 +92,7 @@ class OpenAiCompatibleCoachProvider:
     async def summarize(self, transcript: list[TranscriptTurn]) -> CallSummary:
         try:
             data = await self._generate_json(
-                "Create a post-call JSON summary with arrays: key_points, objections, commitments, recommended_next_steps.",
+                "Create a concise post-call JSON summary with arrays: key_points (deduplicated, most important first), objections (unique), commitments (explicit short verbatim commitments only; empty array if none), recommended_next_steps (practical next actions). Return valid JSON only.",
                 transcript,
                 max_tokens=420,
             )
@@ -150,7 +153,10 @@ class LocalHuggingFaceCoachProvider:
         try:
             data = await asyncio.to_thread(
                 self._generate_json,
-                self._prompt(transcript, "Return JSON with array keys: key_points, objections, commitments, recommended_next_steps."),
+                self._prompt(
+                    transcript,
+                    "Return a concise JSON with arrays: key_points (deduplicated, most important first), objections (unique), commitments (explicit short verbatim commitments only; empty array if none), recommended_next_steps (practical next actions). Return JSON only.",
+                ),
                 self.summary_max_new_tokens,
             )
         except Exception:
