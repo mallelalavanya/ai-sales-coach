@@ -9,7 +9,7 @@ Add your UI image here later:
 ```text
 frontend/public/ui.png
 ```
-
+![AI Sales Coach UI](frontend/public/ui.png)
 ## Architecture
 
 - `frontend/`: React + Vite single-page app with dial pad, call controls, transcript, coach panel, and post-call summary.
