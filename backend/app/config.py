@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     groq_api_key: str = ""
     groq_model: str = "llama-3.1-8b-instant"
+    hf_api_token: str = ""
+    hf_api_model: str = "Qwen/Qwen2.5-7B-Instruct"
     hf_llm_model: str = "Qwen/Qwen2.5-0.5B-Instruct"
     hf_live_max_new_tokens: int = 96
     hf_summary_max_new_tokens: int = 180

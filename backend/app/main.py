@@ -60,6 +60,7 @@ async def client_config(settings: Annotated[Settings, Depends(get_settings)]) ->
             or bool(settings.openai_api_key)
             or bool(settings.groq_api_key)
             or bool(settings.gemini_api_key)
+            or bool(settings.hf_api_token)
         ),
     }
 
@@ -96,7 +97,13 @@ async def hangup(
 ) -> dict:
     snapshot = await store.snapshot()
     call_sid = snapshot.get("call_sid")
-    if call_sid and call_sid != "demo" and settings.twilio_account_sid and settings.twilio_auth_token:
+    if (
+        call_sid
+        and call_sid not in {"demo", "manual"}
+        and str(call_sid).startswith("CA")
+        and settings.twilio_account_sid
+        and settings.twilio_auth_token
+    ):
         Client(settings.twilio_account_sid, settings.twilio_auth_token).calls(call_sid).update(status="completed")
     await call_service.finish_call()
     return {"ok": True}
@@ -146,7 +153,12 @@ async def twilio_voice(
     await store.reset(call_sid or "pending", to)
     response = VoiceResponse()
     start = Start()
-    start.stream(url=f"{settings.ws_base_url}/twilio/media", track="both_tracks")
+    start.stream(
+        url=f"{settings.ws_base_url}/twilio/media",
+        track="both_tracks",
+        status_callback=f"{settings.public_base_url}/twilio/stream-status",
+        status_callback_method="POST",
+    )
     response.append(start)
     dial = Dial(caller_id=settings.twilio_caller_id, answer_on_bridge=True)
     dial.append(Number(to))
@@ -174,6 +186,28 @@ async def twilio_status(
     await store.set_status(normalized, call_sid)
     if normalized == "ended":
         await call_service.finish_call()
+    return {"ok": True}
+
+
+@app.post("/twilio/stream-status")
+async def twilio_stream_status(
+    stream_event: Annotated[str | None, Form(alias="StreamEvent")] = None,
+    stream_error: Annotated[str | None, Form(alias="StreamError")] = None,
+    stream_sid: Annotated[str | None, Form(alias="StreamSid")] = None,
+    stream_name: Annotated[str | None, Form(alias="StreamName")] = None,
+    call_sid: Annotated[str | None, Form(alias="CallSid")] = None,
+    timestamp: Annotated[str | None, Form(alias="Timestamp")] = None,
+) -> dict:
+    payload = {
+        "stream_event": stream_event or "unknown",
+        "stream_error": stream_error,
+        "stream_sid": stream_sid,
+        "stream_name": stream_name,
+        "call_sid": call_sid,
+        "timestamp": timestamp,
+    }
+    print(f"[twilio stream] {payload}")
+    await store.publish("stream_status", payload)
     return {"ok": True}
 
 

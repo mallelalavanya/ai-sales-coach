@@ -33,6 +33,7 @@ class LocalHuggingFaceSttBridge:
         pcm_16k, _ = audioop.ratecv(pcm_8k, 2, 1, 8000, 16000, None)
         async with self._lock:
             self._buffers[speaker].extend(pcm_16k)
+        print(f"[stt] buffered track={track} speaker={speaker} bytes={len(pcm_16k)}")
 
     async def _flush_loop(self) -> None:
         while True:
@@ -45,6 +46,7 @@ class LocalHuggingFaceSttBridge:
             self._buffers.clear()
         for speaker, pcm in chunks.items():
             text = await asyncio.to_thread(self._transcribe_pcm, pcm)
+            print(f"[stt] flush speaker={speaker} bytes={len(pcm)} text={text!r}")
             if text:
                 await self.on_turn(TranscriptTurn(speaker=speaker, text=text, is_final=True))
 

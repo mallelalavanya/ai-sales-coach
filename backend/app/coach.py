@@ -41,6 +41,14 @@ def create_sales_coach(settings: Settings) -> SalesCoach:
     provider_name = settings.llm_provider.lower()
     fallback = HeuristicCoachProvider()
 
+    if provider_name in {"hf_api", "huggingface", "huggingface_api"} and settings.hf_api_token:
+        return SalesCoach(
+            HuggingFaceApiCoachProvider(
+                api_key=settings.hf_api_token,
+                model=settings.hf_api_model,
+                fallback=fallback,
+            )
+        )
     if provider_name == "local_hf":
         return SalesCoach(
             LocalHuggingFaceCoachProvider(
@@ -56,6 +64,76 @@ def create_sales_coach(settings: Settings) -> SalesCoach:
     if provider_name == "openai" and settings.openai_api_key:
         return SalesCoach(OpenAiCompatibleCoachProvider(settings.openai_api_key, settings.openai_model, fallback))
     return SalesCoach(fallback)
+
+
+class HuggingFaceApiCoachProvider:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        fallback: HeuristicCoachProvider,
+    ) -> None:
+        from huggingface_hub import InferenceClient
+
+        self.client = InferenceClient(api_key=api_key)
+        self.model = model
+        self.fallback = fallback
+
+    async def analyze(self, transcript: list[TranscriptTurn]) -> CoachState:
+        try:
+            data = await asyncio.to_thread(
+                self._generate_json,
+                self._prompt(transcript[-16:], "Return JSON with keys: stage, sentiment, next_move, rationale."),
+                220,
+            )
+        except Exception:
+            return self.fallback.analyze_sync(transcript)
+        return CoachState(
+            stage=data.get("stage", "discovery"),
+            sentiment=data.get("sentiment", "neutral"),
+            next_move=data.get("next_move", "Ask a specific real-estate follow-up based on the latest customer signal."),
+            rationale=data.get("rationale", "Hugging Face API analysis of the latest transcript."),
+            updated_at=utc_now(),
+        )
+
+    async def summarize(self, transcript: list[TranscriptTurn]) -> CallSummary:
+        try:
+            data = await asyncio.to_thread(
+                self._generate_json,
+                self._prompt(
+                    transcript,
+                    "Return a concise JSON with arrays: key_points (deduplicated, most important first), objections (unique), commitments (explicit short verbatim commitments only; empty array if none), recommended_next_steps (practical next actions). Return JSON only.",
+                ),
+                420,
+            )
+        except Exception:
+            return self.fallback.summarize_sync(transcript)
+        return CallSummary(**{key: data.get(key, []) for key in CallSummary.model_fields})
+
+    def _prompt(self, transcript: list[TranscriptTurn], instruction: str) -> str:
+        turns = "\n".join(f"{turn.speaker}: {turn.text}" for turn in transcript)
+        return f"{SYSTEM_PROMPT}\n{instruction}\nTranscript:\n{turns}\nJSON:"
+
+    def _generate_json(self, prompt: str, max_tokens: int) -> dict:
+        response = self.client.chat_completion(
+            model=self.model,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.2,
+            max_tokens=max_tokens,
+            response_format={"type": "json_object"},
+        )
+        content = response.choices[0].message.content or "{}"
+        return self._extract_json(content)
+
+    def _extract_json(self, text: str) -> dict:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start == -1 or end == -1 or end <= start:
+            raise ValueError("Model did not return JSON")
+        return json.loads(text[start:end + 1])
 
 
 class OpenAiCompatibleCoachProvider:

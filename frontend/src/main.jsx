@@ -119,11 +119,24 @@ function App() {
   }
 
   async function hangup() {
-    connection?.disconnect();
-    device?.destroy();
-    setConnection(null);
-    setDevice(null);
-    await fetch(`${API_BASE}/api/hangup`, { method: 'POST' });
+    try {
+      if (manualCall) {
+        await endManualCall();
+        return;
+      }
+      connection?.disconnect();
+      device?.destroy();
+      setConnection(null);
+      setDevice(null);
+      await fetch(`${API_BASE}/api/hangup`, { method: 'POST' });
+    } catch (error) {
+      console.error('Hang up failed:', error);
+    } finally {
+      setConnection(null);
+      setDevice(null);
+      setManualCall(false);
+      setStatus('ended');
+    }
   }
 
   async function injectDemoTurn() {

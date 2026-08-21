@@ -2,6 +2,14 @@
 
 FastAPI + React prototype for the Quantum Gandiva AI sales coach assignment. The app places an outbound browser call through Twilio Voice, can stream Twilio Media Streams into FastAPI, and updates a live real-estate coaching panel plus post-call summary. It defaults to no-API-key Hugging Face local STT and local LLM providers.
 
+## UI Screenshot
+
+Add your UI image here later:
+
+```text
+frontend/public/ui.png
+```
+
 ## Architecture
 
 - `frontend/`: React + Vite single-page app with dial pad, call controls, transcript, coach panel, and post-call summary.
@@ -16,7 +24,8 @@ FastAPI + React prototype for the Quantum Gandiva AI sales coach assignment. The
 - **Twilio Voice**: browser agent calling to PSTN with trial-account support for verified numbers.
 - **Twilio Media Streams**: forks both call tracks to the backend in real time.
 - **Hugging Face local STT by default**: `distil-whisper/distil-small.en` through Transformers.
-- **Hugging Face local LLM by default**: `Qwen/Qwen2.5-0.5B-Instruct` through Transformers.
+- **Hugging Face API coach option**: `Qwen/Qwen2.5-7B-Instruct` through the Hugging Face hosted inference API when `LLM_PROVIDER=hf_api`.
+- **Hugging Face local LLM fallback**: `Qwen/Qwen2.5-0.5B-Instruct` through Transformers.
 - **Browser STT optional**: no-key local/demo transcription through the browser speech API.
 - **Deepgram optional and disabled**: low-latency phone-call transcription using 8 kHz mulaw audio from Twilio when `STT_PROVIDER=deepgram`.
 - **Groq/OpenAI optional and disabled**: only used if you explicitly configure those providers.
@@ -65,7 +74,7 @@ Keep `PRELOAD_HF_MODELS=false` while developing if you want server restarts to s
 - `app/main.py`: FastAPI routes and WebSocket entry points only.
 - `app/services/call_service.py`: call transcript, coach update, and summary workflow.
 - `app/services/model_warmup.py`: explicit local model warm-up.
-- `app/coach.py`: coach provider factory plus LLM-backed implementations.
+- `app/coach.py`: coach provider factory plus Hugging Face API, OpenAI-compatible, local HF, and heuristic implementations.
 - `app/providers/heuristic_coach.py`: deterministic fallback coaching logic.
 - `app/providers/local_hf_stt.py`: local Hugging Face STT bridge for Twilio media chunks.
 - `app/providers/hf_cache.py`: cached Transformers pipeline registry.
@@ -107,8 +116,9 @@ The default `.env.example` uses:
 ```text
 STT_PROVIDER=local_hf
 HF_STT_MODEL=distil-whisper/distil-small.en
-LLM_PROVIDER=local_hf
-HF_LLM_MODEL=Qwen/Qwen2.5-0.5B-Instruct
+LLM_PROVIDER=hf_api
+HF_API_TOKEN=
+HF_API_MODEL=Qwen/Qwen2.5-7B-Instruct
 LOCAL_HF_SUMMARY=false
 ```
 
@@ -151,12 +161,14 @@ This section helps a new developer get the project running and explains what sho
 
 3) Environment variables (important)
 - Copy `backend/.env.example` → `backend/.env` and fill values:
-	- `PUBLIC_BASE_URL` — public reachable URL for Twilio webhooks (set after creating tunnel)
-	- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID`, `TWILIO_CALLER_ID`
-	- `STT_PROVIDER` — `local_hf` (default), `browser`, or `deepgram`
-	- `DEEPGRAM_API_KEY` — required when `STT_PROVIDER=deepgram`
-	- `LLM_PROVIDER` — `local_hf`, `heuristic`, `openai`, `groq`, `gemini`
-	- `OPENAI_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` — optional provider keys
+- `PUBLIC_BASE_URL` — public reachable URL for Twilio webhooks (set after creating tunnel)
+- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID`, `TWILIO_CALLER_ID`
+- `STT_PROVIDER` — `local_hf` (default), `browser`, or `deepgram`
+- `DEEPGRAM_API_KEY` — required when `STT_PROVIDER=deepgram`
+- `LLM_PROVIDER` — `hf_api`, `local_hf`, `heuristic`, `openai`, `groq`, `gemini`
+- `HF_API_TOKEN` — required when `LLM_PROVIDER=hf_api`
+- `HF_API_MODEL` — hosted coach model id, e.g. `Qwen/Qwen2.5-7B-Instruct`
+- `OPENAI_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` — optional provider keys
 
 4) Running locally (developer quickstart)
 - Backend (recommended):
@@ -208,10 +220,14 @@ This section helps a new developer get the project running and explains what sho
 	- `POST /api/demo/turn` — inject a transcript turn (used by the UI/paste injector)
 	- `POST /api/summary` — force-generate a summary from current transcript
 
-8) Optional provider flags (how to enable Deepgram / Gemini / OpenAI)
+8) Optional provider flags (how to enable Deepgram / HF API / Gemini / OpenAI)
 - To use Deepgram for server-side STT, set:
 	- `STT_PROVIDER=deepgram`
 	- `DEEPGRAM_API_KEY=<your_key>`
+- To use Hugging Face hosted coaching, set:
+	- `LLM_PROVIDER=hf_api`
+	- `HF_API_TOKEN=<your_hf_token>`
+	- `HF_API_MODEL=Qwen/Qwen2.5-7B-Instruct`
 - To use OpenAI/Gemini LLMs instead of local HF, set:
 	- `LLM_PROVIDER=openai` and `OPENAI_API_KEY=<your_key>`
 	- `LLM_PROVIDER=gemini` and `GEMINI_API_KEY=<your_key>`

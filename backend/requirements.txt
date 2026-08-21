@@ -7,3 +7,4 @@ twilio==9.4.1
 websockets==14.1
 httpx==0.28.1
 openai==1.59.7
+huggingface_hub==0.34.4
